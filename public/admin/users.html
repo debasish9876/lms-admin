@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Users - Ayurveda Admin</title>
+  <link rel="stylesheet" href="css/admin.css">
+</head>
+<body>
+  <div class="admin-layout">
+    <nav class="sidebar">
+      <div class="sidebar-header">
+        <h2>🕉️ Ayurveda</h2>
+        <p class="admin-email" id="adminEmail">Loading...</p>
+      </div>
+      <ul class="nav-menu">
+        <li><a href="index.html">📊 Dashboard</a></li>
+        <li><a href="users.html" class="active">👥 Users</a></li>
+        <li><a href="courses.html">📚 Courses</a></li>
+        <li><a href="questions.html">❓ Questions</a></li>
+        <li><a href="notifications.html">🔔 Notifications</a></li>
+        <li><a href="#" id="logoutBtn">🚪 Logout</a></li>
+      </ul>
+    </nav>
+
+    <main class="main-content">
+      <header class="content-header">
+        <h1>Users Management</h1>
+        <input type="search" id="searchUsers" placeholder="Search by name or email..." class="search-input">
+      </header>
+
+      <div id="usersTable" class="data-table">
+        <p class="loading">Loading users...</p>
+      </div>
+    </main>
+  </div>
+
+   User Details Modal 
+  <div id="userModal" class="modal">
+    <div class="modal-content">
+      <span class="close">&times;</span>
+      <h2 id="modalUserName">User Details</h2>
+      
+      <div id="userDetails"></div>
+      
+      <h3>Test Results</h3>
+      <div id="userTestResults" class="test-results-list"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { checkAuth, logoutAdmin, getAllUsers, getUserTestResults } from './js/firestore.js';
+    
+    checkAuth();
+    
+    const user = JSON.parse(localStorage.getItem('adminUser'));
+    document.getElementById('adminEmail').textContent = user?.email || 'Admin';
+    
+    document.getElementById('logoutBtn').addEventListener('click', (e) => {
+      e.preventDefault();
+      logoutAdmin();
+      window.location.href = 'login.html';
+    });
+    
+    let allUsers = [];
+    const modal = document.getElementById('userModal');
+    const closeBtn = document.getElementsByClassName('close')[0];
+    
+    closeBtn.onclick = () => modal.style.display = 'none';
+    window.onclick = (e) => { if (e.target == modal) modal.style.display = 'none'; }
+    
+    // Load users
+    async function loadUsers() {
+      try {
+        allUsers = await getAllUsers();
+        renderUsers(allUsers);
+      } catch (error) {
+        console.error('[v0] Error loading users:', error);
+        document.getElementById('usersTable').innerHTML = '<p class="error">Failed to load users</p>';
+      }
+    }
+    
+    function renderUsers(users) {
+      const table = document.getElementById('usersTable');
+      
+      if (users.length === 0) {
+        table.innerHTML = '<p class="empty">No users found</p>';
+        return;
+      }
+      
+      table.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Created</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${users.map(user => `
+              <tr>
+                <td>
+                  ${user.photoURL ? `<img src="${user.photoURL}" alt="" class="user-avatar">` : ''}
+                  ${user.displayName || 'N/A'}
+                </td>
+                <td>${user.email}</td>
+                <td>${user.createdAt ? new Date(user.createdAt).toLocaleDateString() : 'N/A'}</td>
+                <td>
+                  <button class="btn btn-sm btn-secondary" onclick="viewUser('${user.id}')">View Details</button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+    
+    // Search functionality
+    document.getElementById('searchUsers').addEventListener('input', (e) => {
+      const query = e.target.value.toLowerCase();
+      const filtered = allUsers.filter(user => 
+        (user.displayName || '').toLowerCase().includes(query) ||
+        (user.email || '').toLowerCase().includes(query)
+      );
+      renderUsers(filtered);
+    });
+    
+    // View user details
+    window.viewUser = async (userId) => {
+      const user = allUsers.find(u => u.id === userId);
+      if (!user) return;
+      
+      document.getElementById('modalUserName').textContent = user.displayName || user.email;
+      document.getElementById('userDetails').innerHTML = `
+        <div class="user-detail-grid">
+          ${user.photoURL ? `<img src="${user.photoURL}" alt="" class="user-avatar-large">` : ''}
+          <p><strong>Email:</strong> ${user.email}</p>
+          <p><strong>Created:</strong> ${user.createdAt ? new Date(user.createdAt).toLocaleString() : 'N/A'}</p>
+        </div>
+      `;
+      
+      document.getElementById('userTestResults').innerHTML = '<p class="loading">Loading test results...</p>';
+      modal.style.display = 'block';
+      
+      try {
+        const results = await getUserTestResults(userId);
+        
+        if (results.length === 0) {
+          document.getElementById('userTestResults').innerHTML = '<p class="empty">No test results yet</p>';
+        } else {
+          document.getElementById('userTestResults').innerHTML = results.map(test => `
+            <div class="test-result-card">
+              <h4>${test.testTitle || 'Test'}</h4>
+              <div class="test-stats">
+                <span><strong>Score:</strong> ${test.score}/${test.totalQuestions}</span>
+                <span><strong>Accuracy:</strong> ${test.accuracy?.toFixed(1) || 0}%</span>
+                <span><strong>Mode:</strong> ${test.mode || 'N/A'}</span>
+                <span><strong>Date:</strong> ${test.dateAttempted ? new Date(test.dateAttempted).toLocaleDateString() : 'N/A'}</span>
+              </div>
+            </div>
+          `).join('');
+        }
+      } catch (error) {
+        console.error('[v0] Error loading test results:', error);
+        document.getElementById('userTestResults').innerHTML = '<p class="error">Failed to load test results</p>';
+      }
+    };
+    
+    loadUsers();
+  </script>
+</body>
+</html>

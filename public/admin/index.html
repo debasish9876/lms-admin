@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard - Ayurveda Admin</title>
+  <link rel="stylesheet" href="css/admin.css">
+</head>
+<body>
+  <div class="admin-layout">
+    <nav class="sidebar">
+      <div class="sidebar-header">
+        <h2>Admin Ayurveda</h2>
+        <p class="admin-email" id="adminEmail">Loading...</p>
+      </div>
+      <ul class="nav-menu">
+        <li><a href="index.html" class="active">📊 Dashboard</a></li>
+        <li><a href="users.html">👥 Users</a></li>
+        <li><a href="courses.html">📚 Courses</a></li>
+        <li><a href="questions.html">❓ Questions</a></li>
+        <li><a href="notifications.html">🔔 Notifications</a></li>
+        <li><a href="#" id="logoutBtn">🚪 Logout</a></li>
+      </ul>
+    </nav>
+
+    <main class="main-content">
+      <header class="content-header">
+        <h1>Dashboard</h1>
+      </header>
+
+      <div class="stats-grid">
+
+
+        <div class="stat-card">
+            <div class="stat-icon">
+              <div class="stat-info">
+              <h2 id="userCount">0</h2>
+              <p>Total Courses</p>
+            </div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-icon">
+              <div class="stat-info">
+              <h2 id="courseCount">0</h2>
+              <p>Total Courses</p>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon">
+              <div class="stat-info">
+              <h2 id="questionCount">0</h2>
+              <p>Total Courses</p>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon">
+              <div class="stat-info">
+              <h2 id="testCount">0</h2>
+              <p>Total Courses</p>
+            </div>
+          </div>
+
+    
+      </div>
+
+      <div class="recent-section">
+        <h2>Recent Activity</h2>
+        <div id="recentActivity" class="activity-list">
+          <p class="loading">Loading recent activity...</p>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script type="module">
+    import { checkAuth, logoutAdmin, getCollectionCount, getRecentTestResults } from './js/firestore.js';
+    
+    checkAuth();
+    
+    // Display admin email
+    const user = JSON.parse(localStorage.getItem('adminUser'));
+    document.getElementById('adminEmail').textContent = user?.email || 'Admin';
+    
+    // Logout handler
+    document.getElementById('logoutBtn').addEventListener('click', (e) => {
+      e.preventDefault();
+      logoutAdmin();
+      window.location.href = 'login.html';
+    });
+    
+    // Load dashboard stats
+    async function loadDashboard() {
+      try {
+        const [users, courses, questions, tests] = await Promise.all([
+          getCollectionCount('users'),
+          getCollectionCount('courses'),
+          getCollectionCount('questions'),
+          getRecentTestResults(5)
+        ]);
+        
+        document.getElementById('userCount').textContent = users;
+        document.getElementById('courseCount').textContent = courses;
+        document.getElementById('questionCount').textContent = questions;
+        document.getElementById('testCount').textContent = tests.length;
+        
+        // Display recent activity
+        const activityList = document.getElementById('recentActivity');
+        if (tests.length === 0) {
+          activityList.innerHTML = '<p class="empty">No recent test results</p>';
+        } else {
+          activityList.innerHTML = tests.map(test => `
+            <div class="activity-item">
+              <strong>${test.userName || 'User'}</strong> completed 
+              <em>${test.testTitle || 'Test'}</em> 
+              - Score: ${test.score}/${test.totalQuestions} (${test.accuracy.toFixed(1)}%)
+              <span class="activity-date">${new Date(test.dateAttempted).toLocaleDateString()}</span>
+            </div>
+          `).join('');
+        }
+      } catch (error) {
+        console.error('[v0] Error loading dashboard:', error);
+      }
+    }
+    
+    loadDashboard();
+  </script>
+</body>
+</html>

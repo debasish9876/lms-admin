@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Questions - Ayurveda Admin</title>
+  <link rel="stylesheet" href="css/admin.css">
+</head>
+<body>
+  <div class="admin-layout">
+    <nav class="sidebar">
+      <div class="sidebar-header">
+        <h2>🕉️ Ayurveda</h2>
+        <p class="admin-email" id="adminEmail">Loading...</p>
+      </div>
+      <ul class="nav-menu">
+        <li><a href="index.html">📊 Dashboard</a></li>
+        <li><a href="users.html">👥 Users</a></li>
+        <li><a href="courses.html">📚 Courses</a></li>
+        <li><a href="questions.html" class="active">❓ Questions</a></li>
+        <li><a href="notifications.html">🔔 Notifications</a></li>
+        <li><a href="#" id="logoutBtn">🚪 Logout</a></li>
+      </ul>
+    </nav>
+
+    <main class="main-content">
+      <header class="content-header">
+        <h1>Questions Management</h1>
+        <button class="btn btn-primary" id="addQuestionBtn">+ Add Question</button>
+      </header>
+
+      <div class="filters">
+        <select id="unitFilter" class="filter-select">
+          <option value="">All Units</option>
+        </select>
+      </div>
+
+      <div id="questionsTable" class="data-table">
+        <p class="loading">Loading questions...</p>
+      </div>
+    </main>
+  </div>
+
+   Question Form Modal 
+  <div id="questionModal" class="modal">
+    <div class="modal-content modal-large">
+      <span class="close">&times;</span>
+      <h2 id="modalTitle">Add Question</h2>
+      
+      <form id="questionForm">
+        <div class="form-group">
+          <label>Unit *</label>
+          <select id="unitId" required>
+            <option value="">Select Unit</option>
+          </select>
+        </div>
+        
+        <div class="form-group">
+          <label>Question Text *</label>
+          <textarea id="questionText" required rows="3"></textarea>
+        </div>
+        
+        <div class="form-group">
+          <label>Options (4 required) *</label>
+          <input type="text" id="option0" placeholder="Option 1" required>
+          <input type="text" id="option1" placeholder="Option 2" required>
+          <input type="text" id="option2" placeholder="Option 3" required>
+          <input type="text" id="option3" placeholder="Option 4" required>
+        </div>
+        
+        <div class="form-group">
+          <label>Correct Answer (0-3) *</label>
+          <select id="correctAnswer" required>
+            <option value="0">Option 1</option>
+            <option value="1">Option 2</option>
+            <option value="2">Option 3</option>
+            <option value="3">Option 4</option>
+          </select>
+        </div>
+        
+        <div class="form-group">
+          <label>Explanation</label>
+          <textarea id="explanation" rows="2"></textarea>
+        </div>
+        
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Save Question</button>
+          <button type="button" class="btn btn-secondary" id="cancelBtn">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module">
+    import { checkAuth, logoutAdmin, getAllUnits, getQuestions, addQuestion, updateQuestion, deleteQuestion } from './js/firestore.js';
+    
+    checkAuth();
+    
+    const user = JSON.parse(localStorage.getItem('adminUser'));
+    document.getElementById('adminEmail').textContent = user?.email || 'Admin';
+    
+    document.getElementById('logoutBtn').addEventListener('click', (e) => {
+      e.preventDefault();
+      logoutAdmin();
+      window.location.href = 'login.html';
+    });
+    
+    let allQuestions = [];
+    let allUnits = [];
+    let editingQuestion = null;
+    
+    const modal = document.getElementById('questionModal');
+    const closeBtn = document.getElementsByClassName('close')[0];
+    
+    closeBtn.onclick = () => { modal.style.display = 'none'; editingQuestion = null; };
+    document.getElementById('cancelBtn').onclick = () => { modal.style.display = 'none'; editingQuestion = null; };
+    window.onclick = (e) => { if (e.target == modal) { modal.style.display = 'none'; editingQuestion = null; } };
+    
+    // Load units and questions
+    async function loadData() {
+      try {
+        allUnits = await getAllUnits();
+        allQuestions = await getQuestions();
+        
+        populateUnitFilters();
+        renderQuestions(allQuestions);
+      } catch (error) {
+        console.error('[v0] Error loading data:', error);
+        document.getElementById('questionsTable').innerHTML = '<p class="error">Failed to load questions</p>';
+      }
+    }
+    
+    function populateUnitFilters() {
+      const unitFilter = document.getElementById('unitFilter');
+      const unitSelect = document.getElementById('unitId');
+      
+      const unitOptions = allUnits.map(unit => 
+        `<option value="${unit.id}">${unit.courseName} / ${unit.subjectName} / ${unit.title}</option>`
+      ).join('');
+      
+      unitFilter.innerHTML = '<option value="">All Units</option>' + unitOptions;
+      unitSelect.innerHTML = '<option value="">Select Unit</option>' + unitOptions;
+    }
+    
+    function renderQuestions(questions) {
+      const table = document.getElementById('questionsTable');
+      
+      if (questions.length === 0) {
+        table.innerHTML = '<p class="empty">No questions found. Add your first question!</p>';
+        return;
+      }
+      
+      table.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Question</th>
+              <th>Unit</th>
+              <th>Correct Answer</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${questions.map(q => {
+              const unit = allUnits.find(u => u.id === q.unitId);
+              return `
+                <tr>
+                  <td class="question-text">${q.questionText}</td>
+                  <td>${unit ? `${unit.subjectName} / ${unit.title}` : 'Unknown Unit'}</td>
+                  <td><strong>Option ${q.correctAnswer + 1}</strong></td>
+                  <td>
+                    <button class="btn btn-sm btn-secondary" onclick="editQuestion('${q.id}')">Edit</button>
+                    <button class="btn btn-sm btn-danger" onclick="confirmDeleteQuestion('${q.id}')">Delete</button>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+    
+    // Filter questions
+    document.getElementById('unitFilter').addEventListener('change', (e) => {
+      const unitId = e.target.value;
+      const filtered = unitId ? allQuestions.filter(q => q.unitId === unitId) : allQuestions;
+      renderQuestions(filtered);
+    });
+    
+    // Add question
+    document.getElementById('addQuestionBtn').addEventListener('click', () => {
+      editingQuestion = null;
+      document.getElementById('modalTitle').textContent = 'Add Question';
+      document.getElementById('questionForm').reset();
+      modal.style.display = 'block';
+    });
+    
+    // Edit question
+    window.editQuestion = (questionId) => {
+      editingQuestion = allQuestions.find(q => q.id === questionId);
+      if (!editingQuestion) return;
+      
+      document.getElementById('modalTitle').textContent = 'Edit Question';
+      document.getElementById('unitId').value = editingQuestion.unitId;
+      document.getElementById('questionText').value = editingQuestion.questionText;
+      document.getElementById('option0').value = editingQuestion.options[0] || '';
+      document.getElementById('option1').value = editingQuestion.options[1] || '';
+      document.getElementById('option2').value = editingQuestion.options[2] || '';
+      document.getElementById('option3').value = editingQuestion.options[3] || '';
+      document.getElementById('correctAnswer').value = editingQuestion.correctAnswer;
+      document.getElementById('explanation').value = editingQuestion.explanation || '';
+      
+      modal.style.display = 'block';
+    };
+    
+    // Save question
+    document.getElementById('questionForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Saving...';
+      
+      try {
+        const data = {
+          unitId: document.getElementById('unitId').value,
+          questionText: document.getElementById('questionText').value,
+          options: [
+            document.getElementById('option0').value,
+            document.getElementById('option1').value,
+            document.getElementById('option2').value,
+            document.getElementById('option3').value
+          ],
+          correctAnswer: Number(document.getElementById('correctAnswer').value),
+          explanation: document.getElementById('explanation').value
+        };
+        
+        if (editingQuestion) {
+          await updateQuestion(editingQuestion.id, data);
+        } else {
+          await addQuestion(data);
+        }
+        
+        modal.style.display = 'none';
+        editingQuestion = null;
+        loadData();
+      } catch (error) {
+        console.error('[v0] Error saving question:', error);
+        alert('Failed to save question: ' + error.message);
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Save Question';
+      }
+    });
+    
+    // Delete question
+    window.confirmDeleteQuestion = async (questionId) => {
+      if (!confirm('Are you sure you want to delete this question?')) return;
+      try {
+        await deleteQuestion(questionId);
+        loadData();
+      } catch (error) {
+        alert('Failed to delete question: ' + error.message);
+      }
+    };
+    
+    loadData();
+  </script>
+</body>
+</html>

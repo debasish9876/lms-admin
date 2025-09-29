@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Login - Ayurveda Exam Prep</title>
+  <link rel="stylesheet" href="css/admin.css">
+</head>
+<body class="login-page">
+  <div class="login-container">
+    <div class="login-card">
+      <h1>🕉️ Ayurveda Admin</h1>
+      <p class="subtitle">Exam Prep Management Portal</p>
+      
+      <form id="loginForm">
+        <div class="form-group">
+          <label for="email">Email</label>
+          <input type="email" id="email" required placeholder="admin@example.com">
+        </div>
+        
+        <div class="form-group">
+          <label for="password">Password</label>
+          <input type="password" id="password" required placeholder="••••••••">
+        </div>
+        
+        <button type="submit" class="btn btn-primary" id="loginBtn">
+          Sign In
+        </button>
+        
+        <div id="errorMsg" class="error-msg"></div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module">
+    import { loginAdmin, checkAuthRedirect } from './js/firestore.js';
+    
+    // Redirect if already logged in
+    checkAuthRedirect(true);
+    
+    const form = document.getElementById('loginForm');
+    const errorMsg = document.getElementById('errorMsg');
+    const loginBtn = document.getElementById('loginBtn');
+    
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errorMsg.textContent = '';
+      loginBtn.disabled = true;
+      loginBtn.textContent = 'Signing in...';
+      
+      const email = document.getElementById('email').value;
+      const password = document.getElementById('password').value;
+      
+      try {
+        await loginAdmin(email, password);
+        window.location.href = 'index.html';
+      } catch (error) {
+        errorMsg.textContent = error.message;
+        loginBtn.disabled = false;
+        loginBtn.textContent = 'Sign In';
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Courses - Ayurveda Admin</title>
+  <link rel="stylesheet" href="css/admin.css">
+</head>
+<body>
+  <div class="admin-layout">
+    <nav class="sidebar">
+      <div class="sidebar-header">
+        <h2>🕉️ Ayurveda</h2>
+        <p class="admin-email" id="adminEmail">Loading...</p>
+      </div>
+      <ul class="nav-menu">
+        <li><a href="index.html">📊 Dashboard</a></li>
+        <li><a href="users.html">👥 Users</a></li>
+        <li><a href="courses.html" class="active">📚 Courses</a></li>
+        <li><a href="questions.html">❓ Questions</a></li>
+        <li><a href="notifications.html">🔔 Notifications</a></li>
+        <li><a href="#" id="logoutBtn">🚪 Logout</a></li>
+      </ul>
+    </nav>
+
+    <main class="main-content">
+      <header class="content-header">
+        <h1 id="pageTitle">Courses Management</h1>
+        <button class="btn btn-primary" id="addBtn">+ Add Course</button>
+      </header>
+
+      <div id="breadcrumb" class="breadcrumb"></div>
+
+      <div id="contentArea"></div>
+    </main>
+  </div>
+
+   Course/Subject/Unit Form Modal 
+  <div id="formModal" class="modal">
+    <div class="modal-content">
+      <span class="close">&times;</span>
+      <h2 id="formTitle">Add Course</h2>
+      <form id="itemForm">
+        <div id="formFields"></div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Save</button>
+          <button type="button" class="btn btn-secondary" id="cancelBtn">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module">
+    import { checkAuth, logoutAdmin, getCourses, getSubjects, getUnits, 
+             addCourse, updateCourse, deleteCourse,
+             addSubject, updateSubject, deleteSubject,
+             addUnit, updateUnit, deleteUnit } from './js/firestore.js';
+    import { uploadFile } from './js/storage.js';
+    
+    checkAuth();
+    
+    const user = JSON.parse(localStorage.getItem('adminUser'));
+    document.getElementById('adminEmail').textContent = user?.email || 'Admin';
+    
+    document.getElementById('logoutBtn').addEventListener('click', (e) => {
+      e.preventDefault();
+      logoutAdmin();
+      window.location.href = 'login.html';
+    });
+    
+    let currentView = 'courses'; // courses | subjects | units
+    let currentCourse = null;
+    let currentSubject = null;
+    let editingItem = null;
+    
+    const modal = document.getElementById('formModal');
+    const closeBtn = document.getElementsByClassName('close')[0];
+    
+    closeBtn.onclick = () => { modal.style.display = 'none'; editingItem = null; };
+    document.getElementById('cancelBtn').onclick = () => { modal.style.display = 'none'; editingItem = null; };
+    window.onclick = (e) => { if (e.target == modal) { modal.style.display = 'none'; editingItem = null; } };
+    
+    // Navigation
+    function updateBreadcrumb() {
+      const breadcrumb = document.getElementById('breadcrumb');
+      let html = '<a href="#" onclick="showCourses()">Courses</a>';
+      
+      if (currentCourse) {
+        html += ` / <a href="#" onclick="showSubjects('${currentCourse.id}')">${currentCourse.title}</a>`;
+      }
+      
+      if (currentSubject) {
+        html += ` / ${currentSubject.title}`;
+      }
+      
+      breadcrumb.innerHTML = html;
+    }
+    
+    // Show Courses
+    window.showCourses = async () => {
+      currentView = 'courses';
+      currentCourse = null;
+      currentSubject = null;
+      document.getElementById('pageTitle').textContent = 'Courses Management';
+      document.getElementById('addBtn').textContent = '+ Add Course';
+      updateBreadcrumb();
+      
+      document.getElementById('contentArea').innerHTML = '<p class="loading">Loading courses...</p>';
+      
+      try {
+        const courses = await getCourses();
+        renderCourses(courses);
+      } catch (error) {
+        console.error('[v0] Error loading courses:', error);
+        document.getElementById('contentArea').innerHTML = '<p class="error">Failed to load courses</p>';
+      }
+    };
+    
+    function renderCourses(courses) {
+      if (courses.length === 0) {
+        document.getElementById('contentArea').innerHTML = '<p class="empty">No courses yet. Add your first course!</p>';
+        return;
+      }
+      
+      document.getElementById('contentArea').innerHTML = `
+        <div class="card-grid">
+          ${courses.map(course => `
+            <div class="course-card">
+              ${course.thumbnail ? `<img src="${course.thumbnail}" alt="${course.title}" class="course-thumbnail">` : '<div class="course-thumbnail-placeholder">📚</div>'}
+              <h3>${course.title}</h3>
+              <p>${course.description || ''}</p>
+              <div class="course-meta">
+                <span class="badge ${course.isFree ? 'badge-success' : 'badge-warning'}">
+                  ${course.isFree ? 'Free' : `₹${course.price}`}
+                </span>
+              </div>
+              <div class="card-actions">
+                <button class="btn btn-sm btn-primary" onclick="showSubjects('${course.id}')">View Subjects</button>
+                <button class="btn btn-sm btn-secondary" onclick="editCourse('${course.id}')">Edit</button>
+                <button class="btn btn-sm btn-danger" onclick="confirmDeleteCourse('${course.id}')">Delete</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+    
+    // Show Subjects
+    window.showSubjects = async (courseId) => {
+      currentView = 'subjects';
+      const courses = await getCourses();
+      currentCourse = courses.find(c => c.id === courseId);
+      currentSubject = null;
+      
+      document.getElementById('pageTitle').textContent = `Subjects - ${currentCourse.title}`;
+      document.getElementById('addBtn').textContent = '+ Add Subject';
+      updateBreadcrumb();
+      
+      document.getElementById('contentArea').innerHTML = '<p class="loading">Loading subjects...</p>';
+      
+      try {
+        const subjects = await getSubjects(courseId);
+        renderSubjects(subjects);
+      } catch (error) {
+        console.error('[v0] Error loading subjects:', error);
+        document.getElementById('contentArea').innerHTML = '<p class="error">Failed to load subjects</p>';
+      }
+    };
+    
+    function renderSubjects(subjects) {
+      if (subjects.length === 0) {
+        document.getElementById('contentArea').innerHTML = '<p class="empty">No subjects yet. Add your first subject!</p>';
+        return;
+      }
+      
+      document.getElementById('contentArea').innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Order</th>
+              <th>Title</th>
+              <th>Description</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${subjects.map(subject => `
+              <tr>
+                <td>${subject.order || 0}</td>
+                <td><strong>${subject.title}</strong></td>
+                <td>${subject.description || ''}</td>
+                <td>
+                  <button class="btn btn-sm btn-primary" onclick="showUnits('${subject.id}')">View Units</button>
+                  <button class="btn btn-sm btn-secondary" onclick="editSubject('${subject.id}')">Edit</button>
+                  <button class="btn btn-sm btn-danger" onclick="confirmDeleteSubject('${subject.id}')">Delete</button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+    
+    // Show Units
+    window.showUnits = async (subjectId) => {
+      currentView = 'units';
+      const subjects = await getSubjects(currentCourse.id);
+      currentSubject = subjects.find(s => s.id === subjectId);
+      
+      document.getElementById('pageTitle').textContent = `Units - ${currentSubject.title}`;
+      document.getElementById('addBtn').textContent = '+ Add Unit';
+      updateBreadcrumb();
+      
+      document.getElementById('contentArea').innerHTML = '<p class="loading">Loading units...</p>';
+      
+      try {
+        const units = await getUnits(currentCourse.id, subjectId);
+        renderUnits(units);
+      } catch (error) {
+        console.error('[v0] Error loading units:', error);
+        document.getElementById('contentArea').innerHTML = '<p class="error">Failed to load units</p>';
+      }
+    };
+    
+    function renderUnits(units) {
+      if (units.length === 0) {
+        document.getElementById('contentArea').innerHTML = '<p class="empty">No units yet. Add your first unit!</p>';
+        return;
+      }
+      
+      document.getElementById('contentArea').innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Order</th>
+              <th>Title</th>
+              <th>PDF</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${units.map(unit => `
+              <tr>
+                <td>${unit.order || 0}</td>
+                <td><strong>${unit.title}</strong></td>
+                <td>
+                  ${unit.pdfUrl ? `<a href="${unit.pdfUrl}" target="_blank" class="btn btn-sm btn-link">View PDF</a>` : 'No PDF'}
+                </td>
+                <td>
+                  <button class="btn btn-sm btn-secondary" onclick="editUnit('${unit.id}')">Edit</button>
+                  <button class="btn btn-sm btn-danger" onclick="confirmDeleteUnit('${unit.id}')">Delete</button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+    
+    // Add button handler
+    document.getElementById('addBtn').addEventListener('click', () => {
+      editingItem = null;
+      
+      if (currentView === 'courses') {
+        showCourseForm();
+      } else if (currentView === 'subjects') {
+        showSubjectForm();
+      } else if (currentView === 'units') {
+        showUnitForm();
+      }
+    });
+    
+    // Course form
+    function showCourseForm(course = null) {
+      editingItem = course;
+      document.getElementById('formTitle').textContent = course ? 'Edit Course' : 'Add Course';
+      document.getElementById('formFields').innerHTML = `
+        <div class="form-group">
+          <label>Title *</label>
+          <input type="text" id="title" required value="${course?.title || ''}">
+        </div>
+        <div class="form-group">
+          <label>Description</label>
+          <textarea id="description" rows="3">${course?.description || ''}</textarea>
+        </div>
+        <div class="form-group">
+          <label>
+            <input type="checkbox" id="isFree" ${course?.isFree ? 'checked' : ''}>
+            Free Course
+          </label>
+        </div>
+        <div class="form-group" id="priceGroup" style="${course?.isFree === false ? '' : 'display:none'}">
+          <label>Price (₹)</label>
+          <input type="number" id="price" min="0" value="${course?.price || 0}">
+        </div>
+        <div class="form-group">
+          <label>Thumbnail Image</label>
+          <input type="file" id="thumbnail" accept="image/*">
+          ${course?.thumbnail ? `<img src="${course.thumbnail}" alt="" class="preview-img">` : ''}
+        </div>
+      `;
+      
+      document.getElementById('isFree').addEventListener('change', (e) => {
+        document.getElementById('priceGroup').style.display = e.target.checked ? 'none' : 'block';
+      });
+      
+      modal.style.display = 'block';
+    }
+    
+    window.editCourse = async (courseId) => {
+      const courses = await getCourses();
+      const course = courses.find(c => c.id === courseId);
+      showCourseForm(course);
+    };
+    
+    // Subject form
+    function showSubjectForm(subject = null) {
+      editingItem = subject;
+      document.getElementById('formTitle').textContent = subject ? 'Edit Subject' : 'Add Subject';
+      document.getElementById('formFields').innerHTML = `
+        <div class="form-group">
+          <label>Title *</label>
+          <input type="text" id="title" required value="${subject?.title || ''}">
+        </div>
+        <div class="form-group">
+          <label>Description</label>
+          <textarea id="description" rows="3">${subject?.description || ''}</textarea>
+        </div>
+        <div class="form-group">
+          <label>Order</label>
+          <input type="number" id="order" min="0" value="${subject?.order || 0}">
+        </div>
+      `;
+      modal.style.display = 'block';
+    }
+    
+    window.editSubject = async (subjectId) => {
+      const subjects = await getSubjects(currentCourse.id);
+      const subject = subjects.find(s => s.id === subjectId);
+      showSubjectForm(subject);
+    };
+    
+    // Unit form
+    function showUnitForm(unit = null) {
+      editingItem = unit;
+      document.getElementById('formTitle').textContent = unit ? 'Edit Unit' : 'Add Unit';
+      document.getElementById('formFields').innerHTML = `
+        <div class="form-group">
+          <label>Title *</label>
+          <input type="text" id="title" required value="${unit?.title || ''}">
+        </div>
+        <div class="form-group">
+          <label>Order</label>
+          <input type="number" id="order" min="0" value="${unit?.order || 0}">
+        </div>
+        <div class="form-group">
+          <label>PDF File</label>
+          <input type="file" id="pdfFile" accept=".pdf">
+          ${unit?.pdfUrl ? `<a href="${unit.pdfUrl}" target="_blank" class="btn btn-sm btn-link">Current PDF</a>` : ''}
+        </div>
+      `;
+      modal.style.display = 'block';
+    }
+    
+    window.editUnit = async (unitId) => {
+      const units = await getUnits(currentCourse.id, currentSubject.id);
+      const unit = units.find(u => u.id === unitId);
+      showUnitForm(unit);
+    };
+    
+    // Form submission
+    document.getElementById('itemForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Saving...';
+      
+      try {
+        if (currentView === 'courses') {
+          await saveCourse();
+        } else if (currentView === 'subjects') {
+          await saveSubject();
+        } else if (currentView === 'units') {
+          await saveUnit();
+        }
+        
+        modal.style.display = 'none';
+        editingItem = null;
+        
+        // Reload current view
+        if (currentView === 'courses') showCourses();
+        else if (currentView === 'subjects') showSubjects(currentCourse.id);
+        else if (currentView === 'units') showUnits(currentSubject.id);
+        
+      } catch (error) {
+        console.error('[v0] Error saving:', error);
+        alert('Failed to save: ' + error.message);
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Save';
+      }
+    });
+    
+    async function saveCourse() {
+      const data = {
+        title: document.getElementById('title').value,
+        description: document.getElementById('description').value,
+        isFree: document.getElementById('isFree').checked,
+        price: document.getElementById('isFree').checked ? 0 : Number(document.getElementById('price').value)
+      };
+      
+      const thumbnailFile = document.getElementById('thumbnail').files[0];
+      if (thumbnailFile) {
+        data.thumbnail = await uploadFile(thumbnailFile, `courses/${Date.now()}_${thumbnailFile.name}`);
+      } else if (editingItem) {
+        data.thumbnail = editingItem.thumbnail;
+      }
+      
+      if (editingItem) {
+        await updateCourse(editingItem.id, data);
+      } else {
+        await addCourse(data);
+      }
+    }
+    
+    async function saveSubject() {
+      const data = {
+        title: document.getElementById('title').value,
+        description: document.getElementById('description').value,
+        order: Number(document.getElementById('order').value)
+      };
+      
+      if (editingItem) {
+        await updateSubject(currentCourse.id, editingItem.id, data);
+      } else {
+        await addSubject(currentCourse.id, data);
+      }
+    }
+    
+    async function saveUnit() {
+      const data = {
+        title: document.getElementById('title').value,
+        order: Number(document.getElementById('order').value)
+      };
+      
+      const pdfFile = document.getElementById('pdfFile').files[0];
+      if (pdfFile) {
+        data.pdfUrl = await uploadFile(pdfFile, `units/${Date.now()}_${pdfFile.name}`);
+      } else if (editingItem) {
+        data.pdfUrl = editingItem.pdfUrl;
+      }
+      
+      if (editingItem) {
+        await updateUnit(currentCourse.id, currentSubject.id, editingItem.id, data);
+      } else {
+        await addUnit(currentCourse.id, currentSubject.id, data);
+      }
+    }
+    
+    // Delete handlers
+    window.confirmDeleteCourse = async (courseId) => {
+      if (!confirm('Are you sure you want to delete this course? All subjects and units will be deleted.')) return;
+      try {
+        await deleteCourse(courseId);
+        showCourses();
+      } catch (error) {
+        alert('Failed to delete course: ' + error.message);
+      }
+    };
+    
+    window.confirmDeleteSubject = async (subjectId) => {
+      if (!confirm('Are you sure you want to delete this subject? All units will be deleted.')) return;
+      try {
+        await deleteSubject(currentCourse.id, subjectId);
+        showSubjects(currentCourse.id);
+      } catch (error) {
+        alert('Failed to delete subject: ' + error.message);
+      }
+    };
+    
+    window.confirmDeleteUnit = async (unitId) => {
+      if (!confirm('Are you sure you want to delete this unit?')) return;
+      try {
+        await deleteUnit(currentCourse.id, currentSubject.id, unitId);
+        showUnits(currentSubject.id);
+      } catch (error) {
+        alert('Failed to delete unit: ' + error.message);
+      }
+    };
+    
+    // Initialize
+    showCourses();
+  </script>
+</body>
+</html>

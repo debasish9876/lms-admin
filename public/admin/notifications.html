@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Notifications - Ayurveda Admin</title>
+  <link rel="stylesheet" href="css/admin.css">
+</head>
+<body>
+  <div class="admin-layout">
+    <nav class="sidebar">
+      <div class="sidebar-header">
+        <h2>🕉️ Ayurveda</h2>
+        <p class="admin-email" id="adminEmail">Loading...</p>
+      </div>
+      <ul class="nav-menu">
+        <li><a href="index.html">📊 Dashboard</a></li>
+        <li><a href="users.html">👥 Users</a></li>
+        <li><a href="courses.html">📚 Courses</a></li>
+        <li><a href="questions.html">❓ Questions</a></li>
+        <li><a href="notifications.html" class="active">🔔 Notifications</a></li>
+        <li><a href="#" id="logoutBtn">🚪 Logout</a></li>
+      </ul>
+    </nav>
+
+    <main class="main-content">
+      <header class="content-header">
+        <h1>Notifications Management</h1>
+        <button class="btn btn-primary" id="addNotificationBtn">+ Add Notification</button>
+      </header>
+
+      <div id="notificationsTable" class="data-table">
+        <p class="loading">Loading notifications...</p>
+      </div>
+    </main>
+  </div>
+
+   Notification Form Modal 
+  <div id="notificationModal" class="modal">
+    <div class="modal-content">
+      <span class="close">&times;</span>
+      <h2 id="modalTitle">Add Notification</h2>
+      
+      <form id="notificationForm">
+        <div class="form-group">
+          <label>Title *</label>
+          <input type="text" id="title" required>
+        </div>
+        
+        <div class="form-group">
+          <label>Body *</label>
+          <textarea id="body" required rows="4"></textarea>
+        </div>
+        
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Save Notification</button>
+          <button type="button" class="btn btn-secondary" id="cancelBtn">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module">
+    import { checkAuth, logoutAdmin, getNotifications, addNotification, updateNotification, deleteNotification } from './js/firestore.js';
+    
+    checkAuth();
+    
+    const user = JSON.parse(localStorage.getItem('adminUser'));
+    document.getElementById('adminEmail').textContent = user?.email || 'Admin';
+    
+    document.getElementById('logoutBtn').addEventListener('click', (e) => {
+      e.preventDefault();
+      logoutAdmin();
+      window.location.href = 'login.html';
+    });
+    
+    let allNotifications = [];
+    let editingNotification = null;
+    
+    const modal = document.getElementById('notificationModal');
+    const closeBtn = document.getElementsByClassName('close')[0];
+    
+    closeBtn.onclick = () => { modal.style.display = 'none'; editingNotification = null; };
+    document.getElementById('cancelBtn').onclick = () => { modal.style.display = 'none'; editingNotification = null; };
+    window.onclick = (e) => { if (e.target == modal) { modal.style.display = 'none'; editingNotification = null; } };
+    
+    // Load notifications
+    async function loadNotifications() {
+      try {
+        allNotifications = await getNotifications();
+        renderNotifications(allNotifications);
+      } catch (error) {
+        console.error('[v0] Error loading notifications:', error);
+        document.getElementById('notificationsTable').innerHTML = '<p class="error">Failed to load notifications</p>';
+      }
+    }
+    
+    function renderNotifications(notifications) {
+      const table = document.getElementById('notificationsTable');
+      
+      if (notifications.length === 0) {
+        table.innerHTML = '<p class="empty">No notifications yet. Add your first notification!</p>';
+        return;
+      }
+      
+      table.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Title</th>
+              <th>Body</th>
+              <th>Created</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${notifications.map(notif => `
+              <tr>
+                <td><strong>${notif.title}</strong></td>
+                <td class="notification-body">${notif.body}</td>
+                <td>${notif.createdAt ? new Date(notif.createdAt).toLocaleString() : 'N/A'}</td>
+                <td>
+                  <button class="btn btn-sm btn-secondary" onclick="editNotification('${notif.id}')">Edit</button>
+                  <button class="btn btn-sm btn-danger" onclick="confirmDeleteNotification('${notif.id}')">Delete</button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+    
+    // Add notification
+    document.getElementById('addNotificationBtn').addEventListener('click', () => {
+      editingNotification = null;
+      document.getElementById('modalTitle').textContent = 'Add Notification';
+      document.getElementById('notificationForm').reset();
+      modal.style.display = 'block';
+    });
+    
+    // Edit notification
+    window.editNotification = (notificationId) => {
+      editingNotification = allNotifications.find(n => n.id === notificationId);
+      if (!editingNotification) return;
+      
+      document.getElementById('modalTitle').textContent = 'Edit Notification';
+      document.getElementById('title').value = editingNotification.title;
+      document.getElementById('body').value = editingNotification.body;
+      
+      modal.style.display = 'block';
+    };
+    
+    // Save notification
+    document.getElementById('notificationForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Saving...';
+      
+      try {
+        const data = {
+          title: document.getElementById('title').value,
+          body: document.getElementById('body').value
+        };
+        
+        if (editingNotification) {
+          await updateNotification(editingNotification.id, data);
+        } else {
+          await addNotification(data);
+        }
+        
+        modal.style.display = 'none';
+        editingNotification = null;
+        loadNotifications();
+      } catch (error) {
+        console.error('[v0] Error saving notification:', error);
+        alert('Failed to save notification: ' + error.message);
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Save Notification';
+      }
+    });
+    
+    // Delete notification
+    window.confirmDeleteNotification = async (notificationId) => {
+      if (!confirm('Are you sure you want to delete this notification?')) return;
+      try {
+        await deleteNotification(notificationId);
+        loadNotifications();
+      } catch (error) {
+        alert('Failed to delete notification: ' + error.message);
+      }
+    };
+    
+    loadNotifications();
+  </script>
+</body>
+</html>
